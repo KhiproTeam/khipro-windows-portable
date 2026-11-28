@@ -23,6 +23,39 @@ $ExePath     = Join-Path $InstallDir 'khipro.exe'
 $VersionFile = Join-Path $InstallDir 'version.txt'
 $Shortcut    = Join-Path ([Environment]::GetFolderPath('Startup')) 'Khipro.lnk'
 
+# Latest stable release tag via GitHub's web redirect, not api.github.com:
+# the API allows only 60 unauthenticated requests per hour per IP, which
+# shared office networks routinely exhaust ("API rate limit exceeded" at
+# install time). The first hop of releases/latest/download/<asset> answers
+# 302 with the tag baked into its Location URL (.../releases/download/<tag>/).
+function Get-LatestReleaseTag {
+  param(
+    [Parameter(Mandatory)][string]$Repo,
+    [string]$Asset = 'khipro.exe'
+  )
+  try {
+    Invoke-WebRequest -Uri "https://github.com/$Repo/releases/latest/download/$Asset" `
+      -Method Head -MaximumRedirection 0 -UseBasicParsing `
+      -Headers @{ 'User-Agent' = 'khipro-installer' } -ErrorAction Stop | Out-Null
+    throw "GitHub did not redirect the latest-release probe for $Asset."
+  } catch {
+    $response = $_.Exception.Response
+    if (-not $response) { throw }
+    $location = "$($response.Headers['Location'])"
+    if (-not $location -and $response.Headers.Location) {
+      $location = $response.Headers.Location.AbsoluteUri
+    }
+    if (-not $location) {
+      $status = 0
+      try { $status = [int]$response.StatusCode } catch { }
+      if ($status -eq 404) { throw "GitHub returned 404 - no published release found for $Repo." }
+      throw "GitHub's latest-release redirect carries no Location header."
+    }
+    if ($location -match '/releases/download/([^/]+)/') { return $Matches[1] }
+    throw "Could not resolve the latest release tag from '$location'."
+  }
+}
+
 if ($Uninstall) {
   Stop-Process -Name khipro -Force -ErrorAction SilentlyContinue
   Remove-Item $Shortcut, $VersionFile -Force -ErrorAction SilentlyContinue
@@ -33,15 +66,12 @@ if ($Uninstall) {
 
 # Latest release and its khipro.exe asset.
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" `
-  -Headers @{ 'User-Agent' = 'khipro-installer' }
-$asset = $release.assets | Where-Object name -eq 'khipro.exe' | Select-Object -First 1
-if (-not $asset) { throw "khipro.exe is missing from release $($release.tag_name)." }
+$tag = Get-LatestReleaseTag -Repo $Repo
 
 # Already up to date?
 if ((Test-Path $ExePath) -and (Test-Path $VersionFile) -and `
-    ((Get-Content $VersionFile -Raw).Trim() -eq $release.tag_name)) {
-  Write-Host "Khipro $($release.tag_name) is already installed - nothing to do."
+    ((Get-Content $VersionFile -Raw).Trim() -eq $tag)) {
+  Write-Host "Khipro $tag is already installed - nothing to do."
   if (-not (Get-Process -Name khipro -ErrorAction SilentlyContinue)) {
     Start-Process -FilePath $ExePath -WorkingDirectory $InstallDir
   }
@@ -59,11 +89,18 @@ if ($running) {
 
 # Download to a temp name and swap in; khipro.cfg is left untouched.
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "$ExePath.tmp" `
-  -Headers @{ 'User-Agent' = 'khipro-installer' } -UseBasicParsing
+try {
+  Invoke-WebRequest -Uri "https://github.com/$Repo/releases/download/$tag/khipro.exe" `
+    -OutFile "$ExePath.tmp" -Headers @{ 'User-Agent' = 'khipro-installer' } -UseBasicParsing
+} catch {
+  if ([int]$_.Exception.Response.StatusCode -eq 404) {
+    throw "khipro.exe is missing from release $tag."
+  }
+  throw
+}
 Move-Item -Force "$ExePath.tmp" $ExePath
 Unblock-File $ExePath
-Set-Content -Path $VersionFile -Value $release.tag_name -NoNewline
+Set-Content -Path $VersionFile -Value $tag -NoNewline
 
 # Startup shortcut -> installed exe, so khipro.cfg never lands in Startup.
 $shell = New-Object -ComObject WScript.Shell
@@ -74,4 +111,4 @@ $sc.Description      = 'Khipro - Compositional Bangla Layouts'
 $sc.Save()
 
 Start-Process -FilePath $ExePath -WorkingDirectory $InstallDir
-Write-Host "Khipro $($release.tag_name) installed to $InstallDir and set to start at login."
+Write-Host "Khipro $tag installed to $InstallDir and set to start at login."
