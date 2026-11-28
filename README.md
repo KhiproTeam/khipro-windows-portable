@@ -6,19 +6,31 @@ Khipro is the first compositional lowercase keyboard layout concept for Bengali,
 
 The input method engine is implemented by the cross-platform [khipro library](https://github.com/KhiproTeam/khipro-library). This repository is a Windows portable build that wraps the same engine into a standalone system tray application — no installer, no dependencies, just run the exe.
 
-## Usage
+## Install, usage, uninstall
 
-1. Download `khipro.exe` from the [latest release](https://github.com/KhiproTeam/khipro-windows-portable/releases/latest)
-2. Run it — a tray icon appears in the system tray
-3. **Toggle on/off:**
-   - `Ctrl+Space`
-   - Left-click the tray icon
-   - Right-click the tray icon and select Active/Inactive
-4. **Switch layout (Classic / Dark):** right-click the tray icon and pick one — the radio dot marks the active layout.
-5. **Change the shortcut:** right-click the tray icon → **Change shortcut (…)** → press the new combination (must include Ctrl, Alt or Win). `Esc` cancels, and waiting times out after 10 seconds. If another app already uses the combo, you can try again immediately.
-6. **Exit:** Right-click the tray icon and select Exit
-7. **Auto-start on login:** `Win+R` > type `shell:startup` > copy `khipro.exe` into that folder
-8. Hover the tray icon to see versions, the active layout, and status
+### Manual
+
+1. Download `khipro.exe` from the [latest release](https://github.com/KhiproTeam/khipro-windows-portable/releases/latest) and run it — a tray icon appears in the system tray. That is the whole install
+2. **Toggle on/off:** `Ctrl+Space`, left-click the tray icon, or right-click → Active/Inactive
+3. **Switch layout (Classic / Dark):** right-click the tray icon and pick one — the radio dot marks the active layout
+4. **Change the shortcut:** right-click the tray icon → **Change shortcut (…)** → press the new combination (must include Ctrl, Alt or Win). `Esc` cancels; waiting times out after 10 seconds
+5. **Exit:** right-click the tray icon → Exit. Hover the icon to see versions, layout, and status
+6. **Uninstall:** delete `khipro.exe` — and `khipro.cfg` next to it, if present. That is enough; the app creates nothing else
+7. **Auto-start at login (optional):** put a *shortcut* to the exe into the Startup folder (`Win+R` → `shell:startup`) — never the exe itself. The Startup folder opens every file it contains at login, so the exe living there would drop `khipro.cfg` next to itself and Windows would pop an "open with" prompt at every boot
+
+### One command
+
+Installs to `%LOCALAPPDATA%\Khipro`, creates the Startup shortcut for you, and starts the app — run in PowerShell or cmd:
+
+```powershell
+powershell -ExecutionPolicy Bypass -Command "iwr https://raw.githubusercontent.com/KhiproTeam/khipro-windows-portable/main/install.ps1 -OutFile $env:TEMP\khipro-install.ps1 -UseBasicParsing; powershell -ExecutionPolicy Bypass -File $env:TEMP\khipro-install.ps1"
+```
+
+Re-run the same command any time to update — settings in `khipro.cfg` survive. Uninstall (also removes the shortcut and config):
+
+```powershell
+powershell -ExecutionPolicy Bypass -Command "iwr https://raw.githubusercontent.com/KhiproTeam/khipro-windows-portable/main/install.ps1 -OutFile $env:TEMP\khipro-install.ps1 -UseBasicParsing; powershell -ExecutionPolicy Bypass -File $env:TEMP\khipro-install.ps1 -Uninstall"
+```
 
 ## Configuration
 
