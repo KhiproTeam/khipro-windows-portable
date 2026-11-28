@@ -23,37 +23,35 @@ $ExePath     = Join-Path $InstallDir 'khipro.exe'
 $VersionFile = Join-Path $InstallDir 'version.txt'
 $Shortcut    = Join-Path ([Environment]::GetFolderPath('Startup')) 'Khipro.lnk'
 
-# Latest stable release tag via GitHub's web redirect, not api.github.com:
-# the API allows only 60 unauthenticated requests per hour per IP, which
-# shared office networks routinely exhaust ("API rate limit exceeded" at
-# install time). The first hop of releases/latest/download/<asset> answers
-# 302 with the tag baked into its Location URL (.../releases/download/<tag>/).
+# Latest stable release tag via GitHub's releases/latest web redirect, not
+# api.github.com: the API allows only 60 unauthenticated requests per hour
+# per IP, which shared office networks routinely exhaust ("API rate limit
+# exceeded" at install time). Redirects are followed all the way instead of
+# stopped: Windows PowerShell 5.1 does not expose the 302 response when
+# -MaximumRedirection is exceeded (PowerShell 7 does), so the tag is read
+# from the final URL (.../releases/tag/<tag>) via success-path properties
+# only - no exception shapes are involved.
 function Get-LatestReleaseTag {
-  param(
-    [Parameter(Mandatory)][string]$Repo,
-    [string]$Asset = 'khipro.exe'
-  )
+  param([Parameter(Mandatory)][string]$Repo)
   try {
-    Invoke-WebRequest -Uri "https://github.com/$Repo/releases/latest/download/$Asset" `
-      -Method Head -MaximumRedirection 0 -UseBasicParsing `
-      -Headers @{ 'User-Agent' = 'khipro-installer' } -ErrorAction Stop | Out-Null
-    throw "GitHub did not redirect the latest-release probe for $Asset."
+    $latest = Invoke-WebRequest -Uri "https://github.com/$Repo/releases/latest" `
+      -Method Head -UseBasicParsing -Headers @{ 'User-Agent' = 'khipro-installer' }
   } catch {
     $response = $_.Exception.Response
     if (-not $response) { throw }
-    $location = "$($response.Headers['Location'])"
-    if (-not $location -and $response.Headers.Location) {
-      $location = $response.Headers.Location.AbsoluteUri
-    }
-    if (-not $location) {
-      $status = 0
-      try { $status = [int]$response.StatusCode } catch { }
-      if ($status -eq 404) { throw "GitHub returned 404 - no published release found for $Repo." }
-      throw "GitHub's latest-release redirect carries no Location header."
-    }
-    if ($location -match '/releases/download/([^/]+)/') { return $Matches[1] }
-    throw "Could not resolve the latest release tag from '$location'."
+    $status = 0
+    try { $status = [int]$response.StatusCode } catch { }
+    if ($status -eq 404) { throw "GitHub returned 404 - no published release found for $Repo." }
+    throw
   }
+  # Windows PowerShell 5.1: HttpWebResponse.ResponseUri. PowerShell 7+:
+  # HttpResponseMessage.RequestMessage.RequestUri. Plain property access on
+  # the successful response, so both versions take the same code path.
+  $finalUrl = "$($latest.BaseResponse.ResponseUri)"
+  if (-not $finalUrl) { $finalUrl = "$($latest.BaseResponse.RequestMessage.RequestUri)" }
+  if (-not $finalUrl) { throw "Could not read the final URL of the releases/latest redirect." }
+  if ($finalUrl -match '/releases/tag/([^/]+)') { return $Matches[1] }
+  throw "Could not resolve the latest release tag from '$finalUrl'."
 }
 
 if ($Uninstall) {
